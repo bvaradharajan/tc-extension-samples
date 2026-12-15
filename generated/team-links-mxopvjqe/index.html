@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Links</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f3f5f8;color:#1d2433;font-size:14px}
+main{max-width:760px;margin:0 auto;padding:20px 16px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:#5b6475;margin:0 0 16px}
+.card{background:#fff;border:1px solid #e1e5ec;border-radius:10px;box-shadow:0 1px 2px rgba(16,24,40,.06);padding:16px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 12px}
+.form{display:grid;grid-template-columns:1fr 2fr auto;gap:8px;align-items:end}
+label{display:block;font-size:12px;color:#5b6475;margin-bottom:4px}
+input{width:100%;padding:8px 10px;border:1px solid #cfd6e1;border-radius:6px;font:inherit;background:#fff;color:inherit}
+input:focus{outline:2px solid #2f6fed;border-color:#2f6fed}
+button,.btn{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #cfd6e1;background:#fff;color:#1d2433;cursor:pointer;text-decoration:none;display:inline-block;white-space:nowrap}
+button:hover,.btn:hover{background:#f6f8fb}
+button.primary{background:#2f6fed;border-color:#2f6fed;color:#fff}
+button.primary:hover{background:#2560d6}
+button.danger{color:#b42318}
+button:focus-visible,.btn:focus-visible{outline:2px solid #2f6fed;outline-offset:2px}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.item{display:flex;align-items:center;gap:12px;border:1px solid #e1e5ec;border-radius:8px;padding:12px;background:#fff}
+.badge{width:36px;height:36px;border-radius:8px;background:#e8efff;color:#2f6fed;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.info{flex:1;min-width:0}
+.title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.url{color:#5b6475;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.actions{display:flex;gap:6px;flex:none}
+.empty{color:#5b6475;text-align:center;padding:20px 8px}
+.error{background:#fef3f2;border:1px solid #fecdca;color:#b42318;border-radius:8px;padding:10px 12px;margin-bottom:16px;display:none}
+.hint{color:#5b6475;font-size:12px;margin-top:10px}
+@media (max-width:600px){
+  .form{grid-template-columns:1fr}
+  .item{flex-wrap:wrap}
+  .actions{width:100%;justify-content:flex-end}
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Team Links</h1>
+  <p class="sub">Quick access to the resources your team uses most.</p>
+
+  <div id="error" class="error" role="alert"></div>
+
+  <section class="card" aria-labelledby="add-title">
+    <h2 id="add-title">Add a link</h2>
+    <form id="add-form" class="form" novalidate>
+      <div>
+        <label for="link-title">Name</label>
+        <input id="link-title" name="title" type="text" maxlength="60" placeholder="e.g. Project wiki" autocomplete="off">
+      </div>
+      <div>
+        <label for="link-url">URL</label>
+        <input id="link-url" name="url" type="url" maxlength="500" placeholder="https://" autocomplete="off">
+      </div>
+      <button type="submit" class="primary">Add link</button>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="list-title">
+    <h2 id="list-title">Saved links</h2>
+    <ul id="list" class="list" aria-live="polite"></ul>
+    <p class="hint">Links are saved in this browser.</p>
+  </section>
+</main>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "teamLinks.v1";
+  var ICON = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='none' stroke='%232f6fed' stroke-width='2' stroke-linecap='round' d='M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'/></svg>";
+  var DEFAULTS = [
+    { title: "Project wiki", url: "https://example.com/wiki" },
+    { title: "Safety docs", url: "https://example.com/safety" },
+    { title: "RFI form", url: "https://example.com/rfi" }
+  ];
+
+  var listEl = document.getElementById("list");
+  var errorEl = document.getElementById("error");
+  var form = document.getElementById("add-form");
+  var titleInput = document.getElementById("link-title");
+  var urlInput = document.getElementById("link-url");
+
+  var links = loadLinks();
+
+  function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.style.display = "block";
+  }
+
+  function clearError() {
+    errorEl.textContent = "";
+    errorEl.style.display = "none";
+  }
+
+  function loadLinks() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw === null) return DEFAULTS.slice();
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(function (x) {
+        return x && typeof x.title === "string" && typeof x.url === "string";
+      });
+    } catch (e) {
+      showError("Could not read saved links. Starting with the default list.");
+      return DEFAULTS.slice();
+    }
+  }
+
+  function saveLinks() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(links));
+    } catch (e) {
+      showError("Could not save links. Browser storage may be blocked.");
+    }
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).hostname; } catch (e) { return url; }
+  }
+
+  function parseHttpUrl(value) {
+    try {
+      var u = new URL(value);
+      if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+    } catch (e) { /* invalid */ }
+    return null;
+  }
+
+  function render() {
+    listEl.replaceChildren();
+    if (links.length === 0) {
+      var empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "No links yet. Add one above.";
+      listEl.appendChild(empty);
+      return;
+    }
+    links.forEach(function (link, index) {
+      var li = document.createElement("li");
+      li.className = "item";
+
+      var badge = document.createElement("div");
+      badge.className = "badge";
+      badge.setAttribute("aria-hidden", "true");
+      badge.textContent = link.title.charAt(0).toUpperCase() || "?";
+
+      var info = document.createElement("div");
+      info.className = "info";
+      var t = document.createElement("div");
+      t.className = "title";
+      t.textContent = link.title;
+      t.title = link.title;
+      var u = document.createElement("div");
+      u.className = "url";
+      u.textContent = hostOf(link.url);
+      u.title = link.url;
+      info.appendChild(t);
+      info.appendChild(u);
+
+      var actions = document.createElement("div");
+      actions.className = "actions";
+
+      var open = document.createElement("a");
+      open.className = "btn";
+      open.href = link.url;
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+      open.textContent = "Open";
+      open.setAttribute("aria-label", "Open " + link.title);
+
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "danger";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", "Remove " + link.title);
+      remove.addEventListener("click", function () {
+        links.splice(index, 1);
+        saveLinks();
+        render();
+      });
+
+      actions.appendChild(open);
+      actions.appendChild(remove);
+      li.appendChild(badge);
+      li.appendChild(info);
+      li.appendChild(actions);
+      listEl.appendChild(li);
+    });
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    clearError();
+    var name = titleInput.value.trim();
+    var url = parseHttpUrl(urlInput.value.trim());
+    if (!name) {
+      showError("Please enter a name for the link.");
+      titleInput.focus();
+      return;
+    }
+    if (!url) {
+      showError("Please enter a valid http or https URL.");
+      urlInput.focus();
+      return;
+    }
+    links.push({ title: name, url: url });
+    saveLinks();
+    render();
+    form.reset();
+    titleInput.focus();
+  });
+
+  // Render immediately so the page works even outside Trimble Connect.
+  render();
+
+  (async function connectToWorkspace() {
+    try {
+      var API = await TrimbleConnectWorkspace.connect(window.parent, function (event, data) {
+        // No incoming events are needed for this page.
+      }, 30000);
+      await API.ui.setMenu({ title: "Team Links", icon: ICON, command: "main" });
+    } catch (err) {
+      showError("Could not connect to Trimble Connect: " + (err && err.message ? err.message : err));
+    }
+  })();
+})();
+</script>
+</body>
+</html>
