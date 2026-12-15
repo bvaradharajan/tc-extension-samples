@@ -17,10 +17,18 @@
     <p class="muted">
       Copy a manifest URL into Trimble Connect: Project Settings → Apps &amp; Capabilities → Add custom capability.
     </p>
+    <input
+      type="search"
+      id="search"
+      placeholder="Search by folder or extension name…"
+      aria-label="Search extensions"
+      style="width: 100%; padding: 0.5rem 0.75rem; margin: 0.5rem 0 1rem; box-sizing: border-box"
+    />
     <table>
       <thead>
         <tr>
-          <th>Set</th>
+          <th>Name / Set</th>
+          <th>Folder</th>
           <th>Type</th>
           <th>requestPermission</th>
           <th>Manifest URL</th>
@@ -29,6 +37,7 @@
       </thead>
       <tbody id="rows"></tbody>
     </table>
+    <p id="no-results" class="muted" hidden>No extensions match your search.</p>
 
     <h2>Registered App IDs</h2>
     <table>
@@ -59,10 +68,25 @@
       ];
 
       const rows = document.getElementById("rows");
-      for (const [set, folder, type, permission] of extensions) {
-        const manifestUrl = new URL(`./${set}/${folder}/manifest.json`, window.location.href).href;
+      const noResults = document.getElementById("no-results");
+      const searchInput = document.getElementById("search");
+
+      function applyFilter() {
+        const q = searchInput.value.trim().toLowerCase();
+        let visible = 0;
+        for (const row of rows.children) {
+          const show = !q || row.dataset.search.includes(q);
+          row.hidden = !show;
+          if (show) visible++;
+        }
+        noResults.hidden = visible > 0;
+      }
+      searchInput.addEventListener("input", applyFilter);
+
+      function addRow(name, folderPath, type, permission, manifestUrl) {
         const row = document.createElement("tr");
-        [set === "set1" ? "Set 1" : "Set 2", type, permission].forEach((value) => {
+        row.dataset.search = [name, folderPath, type].join(" ").toLowerCase();
+        [name, folderPath, type, permission].forEach((value) => {
           const cell = document.createElement("td");
           cell.textContent = value;
           row.appendChild(cell);
@@ -94,6 +118,35 @@
 
         rows.appendChild(row);
       }
+
+      for (const [set, folder, type, permission] of extensions) {
+        addRow(
+          set === "set1" ? "Set 1" : "Set 2",
+          `${set}/${folder}`,
+          type,
+          permission,
+          new URL(`./${set}/${folder}/manifest.json`, window.location.href).href,
+        );
+      }
+
+      // Generated extensions (index.json is produced by build.mjs)
+      fetch("./generated/index.json")
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => [])
+        .then((list) => {
+          const typeLabel = { project: "Project", viewer: "3D viewer" };
+          for (const ext of list) {
+            const type = ext.extensionType.map((t) => typeLabel[t] ?? t).join(", ") || "-";
+            addRow(
+              ext.title,
+              `generated/${ext.folder}`,
+              type,
+              "-",
+              new URL(`./generated/${ext.folder}/manifest.json`, window.location.href).href,
+            );
+          }
+          applyFilter();
+        });
 
       const appIds = [
         ["Project Consent Set 2", "5e5fa495-6748-4e23-ae10-9e5bd74a873c"],

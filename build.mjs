@@ -55,6 +55,30 @@ for (const templatePath of findTemplates(outDir)) {
   manifests.push(`${base}/${relative(outDir, manifestPath).split(sep).join("/")}`);
 }
 
+// Index of generated extensions so index.html can list them (static hosting can't list folders).
+const generatedDir = join(outDir, "generated");
+const generated = [];
+if (existsSync(generatedDir)) {
+  for (const folder of readdirSync(generatedDir).sort()) {
+    const manifestPath = join(generatedDir, folder, "manifest.json");
+    if (!existsSync(manifestPath)) continue;
+    try {
+      const m = JSON.parse(readFileSync(manifestPath, "utf8"));
+      generated.push({
+        folder,
+        title: m.title ?? folder,
+        description: m.description ?? "",
+        extensionType: Array.isArray(m.extensionType) ? m.extensionType : [],
+      });
+    } catch {
+      console.warn(`Skipping invalid manifest: generated/${folder}/manifest.json`);
+    }
+  }
+}
+mkdirSync(generatedDir, { recursive: true });
+writeFileSync(join(generatedDir, "index.json"), JSON.stringify(generated, null, 2));
+console.log(`Indexed ${generated.length} generated extensions.`);
+
 if (!existsSync(join(outDir, ".nojekyll"))) {
   writeFileSync(join(outDir, ".nojekyll"), "");
 }
