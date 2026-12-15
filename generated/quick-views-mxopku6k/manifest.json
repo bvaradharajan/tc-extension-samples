@@ -1,0 +1,8 @@
+{
+  "title": "Quick Views",
+  "description": "3D viewer panel with quick buttons to hide all objects, show all objects, and reset the camera.",
+  "extensionType": [
+    "3dviewer"
+  ],
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/quick-views-mxopku6k/index.html"
+}
