@@ -5,6 +5,6 @@
   "description": "CNM-TCSearch",
   "enabled": true,
   "extensionType": [
-    "Viewer"
+    "3dviewer"
   ]
 }
