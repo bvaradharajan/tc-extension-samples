@@ -1,0 +1,10 @@
+{
+  "icon": "https://cnm-tcsearch.canamgroupinc.com/assets/logo.png",
+  "title": "CNM-TCSearch (Prod)",
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/cnm-tcsearch-prod-mxojky6a/index.html",
+  "description": "CNM-TCSearch",
+  "enabled": true,
+  "extensionType": [
+    "3dviewer"
+  ]
+}
