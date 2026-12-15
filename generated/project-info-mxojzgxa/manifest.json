@@ -1,0 +1,8 @@
+{
+  "title": "Project Info",
+  "description": "Shows the current project's name, ID and region in a card, with a Refresh button.",
+  "extensionType": [
+    "project"
+  ],
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/project-info-mxojzgxa/index.html"
+}

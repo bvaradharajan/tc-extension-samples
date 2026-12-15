@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Info</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#ffffff; --text:#1d2733; --muted:#6b7785; --accent:#0a6ed1; --border:#dde3ea; --err:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 1.25rem; margin: 0 0 16px; font-weight: 600; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,.06); padding:20px; }
+  dl { margin:0; display:grid; grid-template-columns: max-content 1fr; gap:12px 20px; }
+  dt { color:var(--muted); font-size:.85rem; text-transform:uppercase; letter-spacing:.04em; padding-top:2px; }
+  dd { margin:0; font-size:1rem; word-break:break-all; }
+  .status { min-height: 1.2em; margin: 14px 0 0; font-size:.9rem; color:var(--muted); }
+  .status.error { color: var(--err); }
+  .actions { margin-top:18px; display:flex; justify-content:flex-end; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:9px 18px; font-size:.95rem; cursor:pointer; }
+  button:hover:not(:disabled) { filter: brightness(.92); }
+  button:focus-visible { outline: 3px solid #9ec5f0; outline-offset: 2px; }
+  button:disabled { opacity:.6; cursor:default; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Project Info</h1>
+  <section class="card" aria-live="polite">
+    <dl>
+      <dt>Project name</dt><dd id="name">Loading…</dd>
+      <dt>Project ID</dt><dd id="id">Loading…</dd>
+      <dt>Region</dt><dd id="region">Loading…</dd>
+    </dl>
+    <p class="status" id="status" role="status"></p>
+    <div class="actions">
+      <button id="refresh" type="button" disabled>Refresh</button>
+    </div>
+  </section>
+</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+  let API = null;
+
+  const el = {
+    name: document.getElementById('name'),
+    id: document.getElementById('id'),
+    region: document.getElementById('region'),
+    status: document.getElementById('status'),
+    refresh: document.getElementById('refresh')
+  };
+
+  function setStatus(msg, isError) {
+    el.status.textContent = msg || '';
+    el.status.classList.toggle('error', !!isError);
+  }
+
+  function show(value) {
+    return value !== undefined && value !== null && value !== '' ? String(value) : '—';
+  }
+
+  async function loadProject() {
+    el.refresh.disabled = true;
+    setStatus('Loading project details…');
+    try {
+      const project = await API.project.getProject();
+      el.name.textContent = show(project && project.name);
+      el.id.textContent = show(project && project.id);
+      el.region.textContent = show(project && (project.region || project.location));
+      setStatus('Updated ' + new Date().toLocaleTimeString());
+    } catch (err) {
+      console.error(err);
+      setStatus('Could not load project details: ' + (err && err.message ? err.message : 'unknown error'), true);
+    } finally {
+      el.refresh.disabled = false;
+    }
+  }
+
+  el.refresh.addEventListener('click', loadProject);
+
+  (async function init() {
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, function (event, data) {
+        // Event handler for messages from Trimble Connect (none required here)
+      }, 30000);
+      await loadProject();
+    } catch (err) {
+      console.error(err);
+      el.name.textContent = el.id.textContent = el.region.textContent = '—';
+      setStatus('Could not connect to Trimble Connect: ' + (err && err.message ? err.message : 'timed out or unavailable'), true);
+    }
+  })();
+</script>
+</body>
+</html>
