@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Links</title>
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #f3f5f8; color: #1d2633; font-size: 14px;
+  }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .card {
+    background: #fff; border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.04);
+    padding: 16px; margin-bottom: 14px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 10px; color: #475467; text-transform: uppercase; letter-spacing: .04em; }
+  .form-row { display: grid; gap: 8px; grid-template-columns: 1fr 2fr auto; }
+  @media (max-width: 560px) { .form-row { grid-template-columns: 1fr; } }
+  input {
+    width: 100%; padding: 8px 10px; border: 1px solid #d0d5dd; border-radius: 6px;
+    font: inherit; background: #fff;
+  }
+  input:focus { outline: 2px solid #9ec5fe; border-color: #3b82f6; }
+  button {
+    font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid #3b82f6;
+    background: #3b82f6; color: #fff; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: #2563eb; }
+  button.ghost { background: #fff; color: #b42318; border-color: #fecdca; }
+  button.ghost:hover { background: #fef3f2; }
+  .error { color: #b42318; font-size: 13px; margin-top: 8px; min-height: 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid #eaecf0;
+  }
+  li:last-child { border-bottom: none; }
+  .link-icon {
+    width: 32px; height: 32px; border-radius: 8px; background: #eff6ff; color: #3b82f6;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 600;
+  }
+  .link-body { flex: 1; min-width: 0; }
+  .link-title { font-weight: 600; display: block; color: #1d2633; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link-title:hover { text-decoration: underline; }
+  .link-url { color: #667085; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .empty { color: #667085; text-align: center; padding: 16px 0; }
+  .status { color: #667085; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>Team Links</h1>
+
+  <div class="card">
+    <h2>Add a link</h2>
+    <form id="addForm" class="form-row" autocomplete="off">
+      <input id="name" type="text" placeholder="Name, e.g. Project wiki" maxlength="60" required aria-label="Link name">
+      <input id="url" type="url" placeholder="https://..." maxlength="500" required aria-label="Link URL">
+      <button type="submit">Add link</button>
+    </form>
+    <div id="formError" class="error" role="alert"></div>
+  </div>
+
+  <div class="card">
+    <h2>Links</h2>
+    <ul id="list"></ul>
+    <div id="empty" class="empty" hidden>No links yet. Add one above.</div>
+  </div>
+
+  <div id="status" class="status"></div>
+
+<script>
+  const STORAGE_KEY = "teamLinks.v1";
+  const TITLE = "Team Links";
+  const ICON = "data:image/svg+xml," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#3b82f6" d="M10.6 13.4a1 1 0 0 1 0-1.4l3-3a1 1 0 1 1 1.4 1.4l-3 3a1 1 0 0 1-1.4 0zM7.8 16.2a3 3 0 0 1 0-4.2l2.1-2.1a1 1 0 1 1 1.4 1.4L9.2 13.4a1 1 0 1 0 1.4 1.4l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a3 3 0 0 1-4.2 0zM16.2 7.8a3 3 0 0 1 0 4.2l-2.1 2.1a1 1 0 1 1-1.4-1.4l2.1-2.1a1 1 0 1 0-1.4-1.4l-2.1 2.1a1 1 0 1 1-1.4-1.4l2.1-2.1a3 3 0 0 1 4.2 0z"/></svg>'
+  );
+
+  const DEFAULT_LINKS = [
+    { name: "Project wiki", url: "https://example.com/wiki" },
+    { name: "Safety docs", url: "https://example.com/safety" },
+    { name: "RFI form", url: "https://example.com/rfi" }
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const setStatus = (msg) => { $("status").textContent = msg || ""; };
+
+  function loadLinks() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw === null) return DEFAULT_LINKS.slice();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(l => l && l.name && l.url) : [];
+    } catch (e) {
+      setStatus("Storage unavailable: links will not be saved.");
+      return DEFAULT_LINKS.slice();
+    }
+  }
+
+  function saveLinks(links) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(links));
+    } catch (e) {
+      setStatus("Could not save links (storage blocked).");
+    }
+  }
+
+  let links = loadLinks();
+
+  function isSafeHttpUrl(value) {
+    try {
+      const u = new URL(value);
+      return u.protocol === "https:" || u.protocol === "http:";
+    } catch (e) { return false; }
+  }
+
+  function render() {
+    const list = $("list");
+    list.innerHTML = "";
+    $("empty").hidden = links.length > 0;
+
+    links.forEach((link, index) => {
+      const li = document.createElement("li");
+
+      const badge = document.createElement("div");
+      badge.className = "link-icon";
+      badge.textContent = (link.name.trim()[0] || "?").toUpperCase();
+
+      const body = document.createElement("div");
+      body.className = "link-body";
+      const a = document.createElement("a");
+      a.className = "link-title";
+      a.href = link.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = link.name;
+      a.title = link.name;
+      const sub = document.createElement("span");
+      sub.className = "link-url";
+      sub.textContent = link.url;
+      body.append(a, sub);
+
+      const del = document.createElement("button");
+      del.className = "ghost";
+      del.type = "button";
+      del.textContent = "Remove";
+      del.setAttribute("aria-label", "Remove " + link.name);
+      del.addEventListener("click", () => {
+        links.splice(index, 1);
+        saveLinks(links);
+        render();
+        setStatus("Link removed.");
+      });
+
+      li.append(badge, body, del);
+      list.appendChild(li);
+    });
+  }
+
+  $("addForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("name").value.trim();
+    let url = $("url").value.trim();
+    $("formError").textContent = "";
+
+    if (!name) { $("formError").textContent = "Please enter a name."; return; }
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    if (!isSafeHttpUrl(url)) { $("formError").textContent = "Please enter a valid web address."; return; }
+
+    links.push({ name, url });
+    saveLinks(links);
+    render();
+    $("addForm").reset();
+    $("name").focus();
+    setStatus("Link added.");
+  });
+
+  render();
+
+  (async () => {
+    try {
+      const API = await TrimbleConnectWorkspace.connect(window.parent, (event, data) => {
+        // No incoming events are needed for this page.
+      }, 30000);
+      await API.ui.setMenu({ title: TITLE, icon: ICON, command: "main" });
+      setStatus("Connected to Trimble Connect.");
+    } catch (err) {
+      setStatus("Could not connect to Trimble Connect. Links still work locally. (" + (err && err.message ? err.message : err) + ")");
+    }
+  })();
+</script>
+</body>
+</html>
