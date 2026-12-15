@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Info</title>
+<style>
+  :root { --fg:#1d2330; --muted:#6b7385; --line:#e3e7ef; --accent:#0f6fde; --bg:#f5f7fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color:var(--fg); background:var(--bg); }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; }
+  button { font:inherit; font-weight:600; color:#fff; background:var(--accent); border:0; border-radius:8px; padding:9px 16px; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  button:disabled { opacity:.6; cursor:default; }
+  button:focus-visible { outline:3px solid #9cc7ff; outline-offset:2px; }
+  .grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 18px; box-shadow:0 1px 2px rgba(16,24,40,.04); }
+  .label { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:6px; }
+  .value { font-size:16px; font-weight:600; word-break:break-word; }
+  .value.empty { color:var(--muted); font-weight:400; font-style:italic; }
+  .status { margin-top:14px; font-size:13px; color:var(--muted); min-height:18px; }
+  .error { margin-top:14px; padding:12px 14px; border-radius:8px; background:#fdecec; color:#8a1c1c; border:1px solid #f5c2c2; display:none; }
+  .spinner { display:inline-block; width:12px; height:12px; border:2px solid #fff; border-right-color:transparent; border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Project Info</h1>
+  <button id="refreshBtn" type="button">Refresh</button>
+</header>
+
+<div class="grid">
+  <div class="card"><div class="label">Project name</div><div class="value" id="projName">—</div></div>
+  <div class="card"><div class="label">Project ID</div><div class="value" id="projId">—</div></div>
+  <div class="card"><div class="label">Region</div><div class="value" id="projRegion">—</div></div>
+  <div class="card"><div class="label">User name</div><div class="value" id="userName">—</div></div>
+</div>
+
+<div class="error" id="error" role="alert"></div>
+<div class="status" id="status" aria-live="polite">Connecting…</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let API = null;
+
+  function setField(id, value) {
+    const el = $(id);
+    if (value === undefined || value === null || value === "") {
+      el.textContent = "Not available";
+      el.classList.add("empty");
+    } else {
+      el.textContent = String(value);
+      el.classList.remove("empty");
+    }
+  }
+
+  function showError(msg) {
+    const box = $("error");
+    box.textContent = msg;
+    box.style.display = "block";
+  }
+  function clearError() { $("error").style.display = "none"; }
+
+  function setBusy(busy, text) {
+    const btn = $("refreshBtn");
+    btn.disabled = busy;
+    btn.innerHTML = busy ? '<span class="spinner"></span>Loading' : "Refresh";
+    $("status").textContent = text || "";
+  }
+
+  async function loadData() {
+    clearError();
+    setBusy(true, "Loading project and user details…");
+    try {
+      const project = await API.project.getCurrentProject();
+      setField("projName", project && project.name);
+      setField("projId", project && project.id);
+      setField("projRegion", project && (project.region || project.location || project.regionCode));
+
+      try {
+        const user = await API.user.getUserSettings();
+        const name = user && (user.name || [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email);
+        setField("userName", name);
+      } catch (userErr) {
+        setField("userName", null);
+        showError("Could not load user details: " + (userErr && userErr.message ? userErr.message : userErr));
+      }
+
+      setBusy(false, "Updated " + new Date().toLocaleTimeString());
+    } catch (err) {
+      setBusy(false, "");
+      showError("Could not load project details: " + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function init() {
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, (event, data) => {
+        // No events subscribed in this extension.
+      }, 30000);
+
+      await API.ui.setMenu({
+        title: "Project Info",
+        icon: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='%230f6fde'/><text x='12' y='16' font-size='12' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>i</text></svg>",
+        command: "main"
+      });
+
+      $("refreshBtn").addEventListener("click", loadData);
+      await loadData();
+    } catch (err) {
+      setBusy(false, "");
+      $("refreshBtn").disabled = true;
+      showError("Could not connect to Trimble Connect: " + (err && err.message ? err.message : err));
+      $("status").textContent = "";
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>
