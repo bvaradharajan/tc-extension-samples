@@ -1,0 +1,8 @@
+{
+  "title": "Quick Views",
+  "description": "Quick buttons to hide all models, show all models, or reset the 3D viewer camera.",
+  "extensionType": [
+    "3dviewer"
+  ],
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/quick-views-mxpnq951/index.html"
+}

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Views</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; color: #1f2933; background: #fff; }
+  header { padding: 12px 14px; border-bottom: 1px solid #e4e7eb; }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .buttons { padding: 14px; display: grid; gap: 8px; }
+  button { font: inherit; padding: 9px 12px; border: 1px solid #9aa5b1; background: #f5f7fa; border-radius: 4px; cursor: pointer; text-align: left; }
+  button:hover:not(:disabled) { background: #e4e7eb; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible { outline: 2px solid #0b6bcb; outline-offset: 2px; }
+  .msg { padding: 0 14px 14px; color: #52606d; min-height: 1.2em; }
+  .error { color: #b42318; }
+  .ok { color: #1d7a3a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Quick Views</h1>
+</header>
+<div class="buttons">
+  <button id="hideAll" type="button" disabled>Hide all</button>
+  <button id="showAll" type="button" disabled>Show all</button>
+  <button id="resetCam" type="button" disabled>Reset camera</button>
+</div>
+<div id="status" class="msg" role="status" aria-live="polite">Connecting…</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  var API = null;
+  var statusEl = document.getElementById("status");
+  var buttons = {
+    hideAll: document.getElementById("hideAll"),
+    showAll: document.getElementById("showAll"),
+    resetCam: document.getElementById("resetCam")
+  };
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text || "";
+    statusEl.className = "msg" + (kind === "error" ? " error" : kind === "ok" ? " ok" : "");
+  }
+
+  function errText(e) {
+    return e && e.message ? e.message : String(e);
+  }
+
+  function setBusy(busy) {
+    Object.keys(buttons).forEach(function (k) { buttons[k].disabled = busy; });
+  }
+
+  // Returns the list of loaded models, using whichever method the host exposes.
+  async function getModels() {
+    if (API.viewer && typeof API.viewer.getLoadedModels === "function") {
+      return await API.viewer.getLoadedModels();
+    }
+    if (API.viewer && typeof API.viewer.getModels === "function") {
+      return await API.viewer.getModels();
+    }
+    throw new Error("This Workspace API version cannot list loaded models.");
+  }
+
+  // Applies visibility to every loaded model.
+  async function setAllVisible(visible) {
+    var models = await getModels();
+    if (!Array.isArray(models) || models.length === 0) {
+      throw new Error("No models are loaded in the viewer.");
+    }
+    for (var i = 0; i < models.length; i++) {
+      var id = models[i].id || models[i].modelId;
+      await API.viewer.setObjectState(
+        { modelObjectIds: [{ modelId: id }] },
+        { visible: visible }
+      );
+    }
+    return models.length;
+  }
+
+  async function run(label, action) {
+    setBusy(true);
+    setStatus(label + "…");
+    try {
+      var msg = await action();
+      setStatus(msg, "ok");
+    } catch (e) {
+      setStatus(label + " failed: " + errText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  buttons.hideAll.addEventListener("click", function () {
+    run("Hiding all models", async function () {
+      var n = await setAllVisible(false);
+      return "Hid " + n + " model" + (n === 1 ? "" : "s") + ".";
+    });
+  });
+
+  buttons.showAll.addEventListener("click", function () {
+    run("Showing all models", async function () {
+      var n = await setAllVisible(true);
+      return "Showing " + n + " model" + (n === 1 ? "" : "s") + ".";
+    });
+  });
+
+  buttons.resetCam.addEventListener("click", function () {
+    run("Resetting camera", async function () {
+      await API.viewer.setCamera("home");
+      return "Camera reset to home view.";
+    });
+  });
+
+  async function init() {
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, function () {}, 30000);
+      setBusy(false);
+      setStatus("Ready.");
+    } catch (e) {
+      setStatus("Could not connect to Trimble Connect: " + errText(e), "error");
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
