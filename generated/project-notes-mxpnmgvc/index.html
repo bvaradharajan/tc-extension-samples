@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Notes</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2933;background:#f5f7fa;font-size:14px}
+.app{display:flex;height:100%;min-height:0}
+aside{width:260px;min-width:200px;background:#fff;border-right:1px solid #e1e6ec;display:flex;flex-direction:column;min-height:0}
+aside header{padding:12px;border-bottom:1px solid #e1e6ec}
+main{flex:1;display:flex;flex-direction:column;min-width:0;padding:16px;gap:10px;min-height:0}
+h1{font-size:16px;margin:0 0 8px}
+button{font:inherit;border:1px solid #c5ced8;background:#fff;color:#1f2933;border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover{background:#f0f4f8}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #2f7de1;outline-offset:1px}
+button.primary{background:#2f7de1;border-color:#2f7de1;color:#fff}
+button.primary:hover{background:#1f6ad0}
+button.danger{color:#b42318;border-color:#f0b4ae}
+button.danger.armed{background:#b42318;color:#fff;border-color:#b42318}
+button:disabled{opacity:.5;cursor:default}
+#newBtn{width:100%}
+#list{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0}
+#list li{padding:10px 12px;border-bottom:1px solid #eef2f6;cursor:pointer}
+#list li:hover{background:#f5f8fb}
+#list li.active{background:#e8f1fd;box-shadow:inset 3px 0 0 #2f7de1}
+#list .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list .d{font-size:12px;color:#616e7c;margin-top:2px}
+#list .empty,.hint{color:#616e7c;padding:12px;font-size:13px}
+input[type=text]{width:100%;font:inherit;font-size:16px;font-weight:600;padding:8px 10px;border:1px solid #c5ced8;border-radius:6px;background:#fff}
+textarea{flex:1;width:100%;min-height:200px;font:inherit;font-size:14px;line-height:1.5;padding:10px;border:1px solid #c5ced8;border-radius:6px;background:#fff;resize:none}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.meta{margin-left:auto;color:#616e7c;font-size:12px}
+#banner{display:none;background:#fdecea;color:#7a1f16;border:1px solid #f5c2bd;border-radius:6px;padding:8px 10px}
+#banner.show{display:block}
+.placeholder{flex:1;display:flex;align-items:center;justify-content:center;color:#616e7c;text-align:center}
+.editor{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.editor[hidden],.placeholder[hidden]{display:none}
+@media (max-width:640px){
+  .app{flex-direction:column}
+  aside{width:100%;max-height:40%;border-right:0;border-bottom:1px solid #e1e6ec}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1>Project Notes</h1>
+      <button id="newBtn" class="primary" type="button">+ New note</button>
+    </header>
+    <ul id="list" aria-label="Notes"></ul>
+  </aside>
+  <main>
+    <div id="banner" role="alert"></div>
+    <div id="placeholder" class="placeholder">Select a note or create a new one.</div>
+    <div id="editor" class="editor" hidden>
+      <label for="title" class="sr-only" style="position:absolute;left:-9999px">Title</label>
+      <input id="title" type="text" placeholder="Note title" maxlength="200">
+      <textarea id="body" placeholder="Write your note here..."></textarea>
+      <div class="bar">
+        <button id="saveBtn" class="primary" type="button">Save</button>
+        <button id="deleteBtn" class="danger" type="button">Delete</button>
+        <span id="meta" class="meta"></span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  var KEY = "projectNotes.v1";
+  var ICON = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2f7de1" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>');
+
+  var notes = [];
+  var selectedId = null;
+  var dirty = false;
+  var armed = false;
+  var armTimer = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var listEl = $("list"), titleEl = $("title"), bodyEl = $("body"),
+      saveBtn = $("saveBtn"), deleteBtn = $("deleteBtn"), newBtn = $("newBtn"),
+      editorEl = $("editor"), placeholderEl = $("placeholder"), metaEl = $("meta"),
+      bannerEl = $("banner");
+
+  function showError(msg) {
+    bannerEl.textContent = msg;
+    bannerEl.classList.add("show");
+  }
+  function clearError() {
+    bannerEl.textContent = "";
+    bannerEl.classList.remove("show");
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      notes = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      notes = [];
+      showError("Saved notes could not be read: " + e.message);
+    }
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(notes));
+      return true;
+    } catch (e) {
+      showError("Could not save notes (storage may be blocked): " + e.message);
+      return false;
+    }
+  }
+
+  function fmtDate(ts) {
+    try { return new Date(ts).toLocaleString(); } catch (e) { return ""; }
+  }
+
+  function sorted() {
+    return notes.slice().sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+  }
+
+  function renderList() {
+    listEl.textContent = "";
+    if (!notes.length) {
+      var empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "No notes yet.";
+      empty.style.cursor = "default";
+      listEl.appendChild(empty);
+      return;
+    }
+    sorted().forEach(function (n) {
+      var li = document.createElement("li");
+      li.dataset.id = n.id;
+      if (n.id === selectedId) li.classList.add("active");
+      var t = document.createElement("div");
+      t.className = "t";
+      t.textContent = n.title || "Untitled";
+      var d = document.createElement("div");
+      d.className = "d";
+      d.textContent = fmtDate(n.updatedAt);
+      li.appendChild(t);
+      li.appendChild(d);
+      li.addEventListener("click", function () { selectNote(n.id); });
+      listEl.appendChild(li);
+    });
+  }
+
+  function showEditor(show) {
+    editorEl.hidden = !show;
+    placeholderEl.hidden = show;
+  }
+
+  function fillEditor(note) {
+    titleEl.value = note ? note.title : "";
+    bodyEl.value = note ? note.body : "";
+    metaEl.textContent = note ? "Last updated " + fmtDate(note.updatedAt) : "";
+    dirty = false;
+    resetArm();
+  }
+
+  function currentNote() {
+    for (var i = 0; i < notes.length; i++) if (notes[i].id === selectedId) return notes[i];
+    return null;
+  }
+
+  // Save edits to the selected note. Returns true on success or when nothing to save.
+  function saveCurrent() {
+    var note = currentNote();
+    if (!note || !dirty) return true;
+    note.title = titleEl.value.trim();
+    note.body = bodyEl.value;
+    note.updatedAt = Date.now();
+    if (!persist()) return false;
+    dirty = false;
+    clearError();
+    metaEl.textContent = "Saved " + fmtDate(note.updatedAt);
+    renderList();
+    return true;
+  }
+
+  function selectNote(id) {
+    if (id === selectedId) return;
+    if (!saveCurrent()) return;
+    selectedId = id;
+    var note = currentNote();
+    showEditor(!!note);
+    fillEditor(note);
+    renderList();
+    titleEl.focus();
+  }
+
+  function newNote() {
+    if (!saveCurrent()) return;
+    var now = Date.now();
+    var note = {
+      id: now.toString(36) + Math.random().toString(36).slice(2, 7),
+      title: "",
+      body: "",
+      createdAt: now,
+      updatedAt: now
+    };
+    notes.push(note);
+    if (!persist()) { notes.pop(); return; }
+    selectedId = note.id;
+    showEditor(true);
+    fillEditor(note);
+    renderList();
+    titleEl.focus();
+  }
+
+  function resetArm() {
+    armed = false;
+    clearTimeout(armTimer);
+    deleteBtn.classList.remove("armed");
+    deleteBtn.textContent = "Delete";
+  }
+
+  function deleteCurrent() {
+    // Two-step confirm: first click arms, second click (within 4s) deletes.
+    if (!armed) {
+      armed = true;
+      deleteBtn.classList.add("armed");
+      deleteBtn.textContent = "Click again to delete";
+      armTimer = setTimeout(resetArm, 4000);
+      return;
+    }
+    var before = notes.length;
+    notes = notes.filter(function (n) { return n.id !== selectedId; });
+    if (notes.length === before) return;
+    selectedId = null;
+    dirty = false;
+    resetArm();
+    if (!persist()) return;
+    var next = sorted()[0];
+    if (next) {
+      selectedId = next.id;
+      showEditor(true);
+      fillEditor(next);
+    } else {
+      showEditor(false);
+    }
+    renderList();
+    clearError();
+  }
+
+  function markDirty() {
+    if (!selectedId) return;
+    dirty = true;
+    resetArm();
+    metaEl.textContent = "Unsaved changes";
+  }
+
+  titleEl.addEventListener("input", markDirty);
+  bodyEl.addEventListener("input", markDirty);
+  saveBtn.addEventListener("click", function () {
+    if (!currentNote()) return;
+    dirty = true;
+    if (saveCurrent()) metaEl.textContent = "Saved " + fmtDate(currentNote().updatedAt);
+  });
+  deleteBtn.addEventListener("click", deleteCurrent);
+  newBtn.addEventListener("click", newNote);
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (currentNote()) { dirty = true; saveCurrent(); }
+    }
+  });
+  window.addEventListener("beforeunload", function () { saveCurrent(); });
+
+  // Initial render works even if Trimble Connect is not reachable.
+  load();
+  renderList();
+  var first = sorted()[0];
+  if (first) { selectedId = first.id; showEditor(true); fillEditor(first); renderList(); }
+  else { showEditor(false); }
+
+  async function init() {
+    try {
+      var API = await TrimbleConnectWorkspace.connect(window.parent, function (event, data) {
+        // No special handling needed for events in this extension.
+      }, 30000);
+      await API.ui.setMenu({ title: "Project Notes", icon: ICON, command: "main" });
+    } catch (e) {
+      showError("Could not connect to Trimble Connect. Notes still work locally. (" + (e && e.message ? e.message : e) + ")");
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>

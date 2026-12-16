@@ -1,0 +1,8 @@
+{
+  "title": "Project Notes",
+  "description": "A simple notepad for project notes with a title and text area, saved in the browser's localStorage.",
+  "extensionType": [
+    "project"
+  ],
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/project-notes-mxpnmgvc/index.html"
+}
