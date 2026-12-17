@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProjectInfo</title>
+<style>
+  :root { --ink:#1d2939; --muted:#667085; --line:#e4e7ec; --bg:#f5f7fa; --accent:#0063a3; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; }
+  button { font:inherit; font-size:14px; padding:8px 14px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  button:focus-visible { outline:3px solid #9ec5fe; outline-offset:2px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .label { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-bottom:6px; }
+  .value { font-size:15px; font-weight:600; word-break:break-word; }
+  .value.muted { color:var(--muted); font-weight:400; }
+  .status { margin-top:12px; font-size:14px; color:var(--muted); min-height:1em; }
+  .error { margin-top:12px; padding:12px 14px; border-radius:8px; background:#fef3f2; color:#b42318; border:1px solid #fecdca; display:none; }
+  .error.show { display:block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Project Info</h1>
+    <button id="refresh" type="button">Refresh</button>
+  </header>
+  <div class="grid" aria-live="polite">
+    <div class="card"><div class="label">Project name</div><div class="value" id="name">Loading…</div></div>
+    <div class="card"><div class="label">Project ID</div><div class="value" id="id">Loading…</div></div>
+    <div class="card"><div class="label">Region</div><div class="value" id="region">Loading…</div></div>
+    <div class="card"><div class="label">User</div><div class="value" id="user">Loading…</div></div>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="error" id="error" role="alert"></div>
+</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  var ENVIRONMENT = "staging"; // change to "production" to go live
+  // Workspace API only: no REST base URLs are used by this extension.
+  var API_BASE = {
+    staging: {},
+    production: {}
+  };
+  var TITLE = "Project Info";
+  var ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0063a3"/><path d="M6 7h12v3H6zM6 11h8v2H6zM6 15h10v2H6z" fill="#fff"/></svg>'
+  );
+
+  var API = null;
+  var el = function (id) { return document.getElementById(id); };
+
+  function showError(msg) { el("error").textContent = msg; el("error").classList.add("show"); }
+  function clearError() { el("error").textContent = ""; el("error").classList.remove("show"); }
+  function setText(id, text, muted) {
+    var node = el(id);
+    node.textContent = text;
+    node.classList.toggle("muted", !!muted);
+  }
+  function errMsg(err) { return err && err.message ? err.message : String(err); }
+
+  function pickRegion(project) {
+    var r = project.region || project.location;
+    if (r && typeof r === "object") {
+      return r.name || r.displayName || r.id || JSON.stringify(r);
+    }
+    return r || "";
+  }
+
+  async function load() {
+    clearError();
+    el("refresh").disabled = true;
+    el("status").textContent = "Loading…";
+    try {
+      if (!API) throw new Error("Not connected to Trimble Connect.");
+      var project = await API.project.getCurrentProject();
+      if (!project) throw new Error("No project information was returned.");
+      setText("name", project.name || "(unnamed project)", !project.name);
+      setText("id", project.id || "Not available", !project.id);
+      var region = pickRegion(project);
+      setText("region", region || "Not provided by host", !region);
+
+      var userName = "";
+      if (API.user && typeof API.user.getUser === "function") {
+        try {
+          var user = await API.user.getUser();
+          if (user) userName = user.name || user.displayName || user.email || "";
+        } catch (e) {
+          userName = "";
+        }
+      }
+      setText("user", userName || "Not available", !userName);
+      el("status").textContent = "Updated " + new Date().toLocaleTimeString();
+    } catch (err) {
+      showError("Could not load project information: " + errMsg(err));
+      el("status").textContent = "";
+    } finally {
+      el("refresh").disabled = false;
+    }
+  }
+
+  async function init() {
+    if (typeof TrimbleConnectWorkspace === "undefined") {
+      showError("The Workspace API script failed to load.");
+      el("refresh").disabled = true;
+      return;
+    }
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, function () {}, 30000);
+      await API.ui.setMenu({ title: TITLE, icon: ICON, command: "main" });
+      el("refresh").addEventListener("click", load);
+      await load();
+    } catch (err) {
+      showError("Could not connect to Trimble Connect Workspace API: " + errMsg(err));
+      el("refresh").disabled = true;
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

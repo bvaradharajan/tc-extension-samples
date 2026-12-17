@@ -1,0 +1,17 @@
+{
+  "title": "ProjectInfo",
+  "description": "Shows the current project's name, ID, region and the signed-in user's name in a card layout.",
+  "extensionType": [
+    "project"
+  ],
+  "scope": "",
+  "authorization": {
+    "method": "workspace"
+  },
+  "apiUrls": {
+    "staging": [],
+    "production": []
+  },
+  "deepInstructions": "Create a project extension called \"Project Info\". On load, connect to the Trimble Connect Workspace API and show the project name, ID, region and my user name in a clean card layout. Add a Refresh button.",
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/projectinfo-mxrgt0zz/index.html"
+}
