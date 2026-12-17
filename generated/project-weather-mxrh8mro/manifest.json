@@ -1,0 +1,23 @@
+{
+  "title": "Project weather",
+  "description": "Shows the current temperature and wind speed for a site address, defaulting to the project name.",
+  "extensionType": [
+    "project"
+  ],
+  "scope": "",
+  "authorization": {
+    "method": "none"
+  },
+  "apiUrls": {
+    "staging": [
+      "https://api.open-meteo.com/v1",
+      "https://nominatim.openstreetmap.org"
+    ],
+    "production": [
+      "https://api.open-meteo.com/v1",
+      "https://nominatim.openstreetmap.org"
+    ]
+  },
+  "deepInstructions": "Create a project extension called \"Site Weather\". Show the current project's name from the Workspace API, and an input for the site address (default: the project name). Look up the address with Nominatim to get latitude and longitude, then show the current temperature and wind speed from Open-Meteo, with a Refresh button.",
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/project-weather-mxrh8mro/index.html"
+}

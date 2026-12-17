@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project weather</title>
+<style>
+  :root { --ink:#1d2939; --muted:#667085; --line:#e4e7ec; --bg:#f5f7fa; --accent:#0063a3; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .project { color:var(--muted); font-size:14px; margin-bottom:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-bottom:6px; }
+  .field { flex:1 1 280px; }
+  input, button { font:inherit; font-size:14px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); }
+  input { width:100%; }
+  button { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9ec5fe; outline-offset:2px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  .metric .value { font-size:28px; font-weight:600; }
+  .metric .sub { font-size:13px; color:var(--muted); margin-top:4px; }
+  .place { font-size:14px; color:var(--muted); word-break:break-word; }
+  .msg { font-size:14px; color:var(--muted); min-height:20px; }
+  .error { padding:12px 14px; border-radius:8px; background:#fef3f2; color:#b42318; border:1px solid #fecdca; display:none; margin-bottom:12px; }
+  .error.show { display:block; }
+  @media (max-width:480px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Site Weather</h1>
+  <div class="project" id="project">Loading project…</div>
+
+  <div class="error" id="error" role="alert"></div>
+
+  <div class="card">
+    <div class="row">
+      <div class="field">
+        <label for="address">Site address</label>
+        <input id="address" type="text" placeholder="Enter an address or place" autocomplete="off">
+      </div>
+      <div>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" aria-live="polite">
+    <div class="place" id="place"></div>
+    <div class="grid" style="margin-top:12px">
+      <div class="metric">
+        <label>Temperature</label>
+        <div class="value" id="temp">–</div>
+        <div class="sub" id="tempSub"></div>
+      </div>
+      <div class="metric">
+        <label>Wind speed</label>
+        <div class="value" id="wind">–</div>
+        <div class="sub" id="windSub"></div>
+      </div>
+    </div>
+    <div class="sub" id="updated" style="font-size:13px;color:var(--muted);margin-top:12px"></div>
+  </div>
+  <div class="msg" id="status" role="status"></div>
+</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  var ENVIRONMENT = "staging"; // change to "production" to go live
+  var API_BASE = {
+    staging: { nominatim: "https://nominatim.openstreetmap.org", openMeteo: "https://api.open-meteo.com/v1" },
+    production: { nominatim: "https://nominatim.openstreetmap.org", openMeteo: "https://api.open-meteo.com/v1" }
+  };
+  var TITLE = "Project weather";
+  var ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0063a3"/><circle cx="9" cy="9" r="3" fill="#fff"/><path d="M5 17h11a3 3 0 0 0 0-6 4 4 0 0 0-7.7-1A3 3 0 0 0 5 17z" fill="#fff"/></svg>'
+  );
+
+  var API = null;
+  var projectName = "";
+  var cached = { address: null, lat: null, lon: null, label: "" };
+  var el = function (id) { return document.getElementById(id); };
+
+  function base(key) {
+    var b = API_BASE[ENVIRONMENT] && API_BASE[ENVIRONMENT][key];
+    if (!b) throw new Error("No API URL is configured for " + ENVIRONMENT + ".");
+    return b;
+  }
+  function showError(msg) { el("error").textContent = msg; el("error").classList.add("show"); }
+  function clearError() { el("error").textContent = ""; el("error").classList.remove("show"); }
+  function setStatus(msg) { el("status").textContent = msg || ""; }
+
+  async function readError(response, label) {
+    var text = "";
+    try { text = (await response.text()).slice(0, 200); } catch (e) { /* ignore */ }
+    return new Error(label + " answered " + response.status + (text ? ". " + text : "."));
+  }
+
+  async function geocode(address) {
+    var url = base("nominatim") + "/search?format=json&limit=1&q=" + encodeURIComponent(address);
+    var response = await fetch(url);
+    if (!response.ok) throw await readError(response, "Nominatim");
+    var data = await response.json();
+    if (!Array.isArray(data) || data.length === 0) return null;
+    return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon), label: data[0].display_name || address };
+  }
+
+  async function fetchWeather(lat, lon) {
+    var url = base("openMeteo") + "/forecast?latitude=" + encodeURIComponent(lat) +
+      "&longitude=" + encodeURIComponent(lon) +
+      "&current=temperature_2m,wind_speed_10m&timezone=auto";
+    var response = await fetch(url);
+    if (!response.ok) throw await readError(response, "Open-Meteo");
+    var data = await response.json();
+    if (!data || !data.current) throw new Error("Open-Meteo returned no current weather.");
+    return { current: data.current, units: data.current_units || {} };
+  }
+
+  function render(place, weather) {
+    var c = weather.current, u = weather.units;
+    el("place").textContent = place.label + " (" + place.lat.toFixed(4) + ", " + place.lon.toFixed(4) + ")";
+    el("temp").textContent = (c.temperature_2m != null ? c.temperature_2m : "–") + " " + (u.temperature_2m || "°C");
+    el("tempSub").textContent = "Air temperature at 2 m";
+    el("wind").textContent = (c.wind_speed_10m != null ? c.wind_speed_10m : "–") + " " + (u.wind_speed_10m || "km/h");
+    el("windSub").textContent = "Wind speed at 10 m";
+    el("updated").textContent = c.time ? "Observed: " + c.time.replace("T", " ") : "";
+  }
+
+  async function lookup() {
+    clearError();
+    setStatus("");
+    var address = el("address").value.trim();
+    if (!address) { showError("Please enter a site address."); return; }
+
+    el("refresh").disabled = true;
+    setStatus("Looking up " + address + "…");
+    try {
+      var place;
+      if (cached.address === address && cached.lat !== null) {
+        place = { lat: cached.lat, lon: cached.lon, label: cached.label };
+      } else {
+        place = await geocode(address);
+        if (!place || isNaN(place.lat) || isNaN(place.lon)) {
+          setStatus("");
+          showError("No location found for \"" + address + "\". Try a more specific address.");
+          return;
+        }
+        cached = { address: address, lat: place.lat, lon: place.lon, label: place.label };
+      }
+      setStatus("Loading weather…");
+      var weather = await fetchWeather(place.lat, place.lon);
+      render(place, weather);
+      setStatus("Weather updated.");
+    } catch (err) {
+      setStatus("");
+      showError(err && err.message ? err.message : String(err));
+    } finally {
+      el("refresh").disabled = false;
+    }
+  }
+
+  async function init() {
+    if (typeof TrimbleConnectWorkspace === "undefined") {
+      showError("The Workspace API script failed to load.");
+      return;
+    }
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, function () {}, 30000);
+      await API.ui.setMenu({ title: TITLE, icon: ICON, command: "main" });
+    } catch (err) {
+      showError("Could not connect to Trimble Connect Workspace API: " + (err && err.message ? err.message : err));
+      el("project").textContent = "";
+      return;
+    }
+
+    el("refresh").addEventListener("click", lookup);
+    el("address").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); lookup(); }
+    });
+
+    try {
+      var project = await API.project.getCurrentProject();
+      projectName = (project && project.name) || "";
+      el("project").textContent = "Project: " + (projectName || "(unnamed)");
+      if (!el("address").value) el("address").value = projectName;
+    } catch (err) {
+      el("project").textContent = "Project name unavailable";
+      showError("Could not read the current project: " + (err && err.message ? err.message : err));
+    }
+
+    if (el("address").value.trim()) { await lookup(); }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
