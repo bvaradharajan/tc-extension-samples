@@ -1,0 +1,22 @@
+{
+  "title": "Notes from JSONPlaceholder (vendor API without real authorization)",
+  "description": "Shows notes from JSONPlaceholder as cards, with local add, edit and delete saved per project.",
+  "extensionType": [
+    "project"
+  ],
+  "scope": "",
+  "authorization": {
+    "method": "dynamicToken",
+    "tokenEndpoint": "https://dummyjson.com/auth/login"
+  },
+  "apiUrls": {
+    "staging": [
+      "https://dummyjson.com"
+    ],
+    "production": [
+      "https://dummyjson.com"
+    ]
+  },
+  "deepInstructions": "Create a project extension called \"Quick Notes\". Show the notes from GET /posts?userId=1 as cards (title and body). Add a \"New note\" box, and edit and delete buttons. The API only simulates writes, so apply each change to the list shown on the page and keep the list in localStorage per Workspace API project id. Do not use a form element.\n\nSteps:\nRead the project name from the Workspace API.\nLog in to DummyJSON, keep the token in memory.\nFetch /auth/me and /todos?limit=10, render them.\nAdd, update and delete through the API with the Bearer header; on 401 log in again once.",
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/notes-from-jsonplaceholder-vendor-api-wi-mxrh2j3t/index.html"
+}
