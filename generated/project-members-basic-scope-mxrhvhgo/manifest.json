@@ -1,0 +1,22 @@
+{
+  "title": "Project members, basic scope",
+  "description": "Lists the project members in a searchable table with initials avatars.",
+  "extensionType": [
+    "project"
+  ],
+  "scope": "connect",
+  "authorization": {
+    "method": "tid",
+    "scope": "connect"
+  },
+  "apiUrls": {
+    "staging": [
+      "https://app.stage.connect.trimble.com/tc/api/2.0"
+    ],
+    "production": [
+      "https://app.connect.trimble.com/tc/api/2.0"
+    ]
+  },
+  "deepInstructions": "Create a project extension called \"Team Directory\" that lists the project members in a table with a search box to filter by name or email. Show initials in a circle as an avatar.\n\nSteps:\nGet the Trimble access token through the Workspace API.\nRead the current project id from the Workspace API.\nFetch the members and show them in a table.",
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/project-members-basic-scope-mxrhvhgo/index.html"
+}

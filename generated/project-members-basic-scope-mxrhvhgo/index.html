@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Directory</title>
+<style>
+  :root { --ink:#1d2939; --muted:#667085; --line:#e4e7ec; --bg:#f5f7fa; --accent:#0063a3; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; }
+  input, button { font:inherit; font-size:14px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); }
+  input { background:#fff; min-width:240px; }
+  button { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9ec5fe; outline-offset:2px; }
+  .table-wrap { overflow-x:auto; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:middle; }
+  th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  tr:last-child td { border-bottom:none; }
+  .person { display:flex; align-items:center; gap:10px; }
+  .avatar { width:34px; height:34px; border-radius:50%; background:#d1e9ff; color:#0b4a75; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:13px; flex-shrink:0; }
+  .msg { margin-top:12px; font-size:14px; color:var(--muted); min-height:20px; }
+  .error { padding:12px 14px; border-radius:8px; background:#fef3f2; color:#b42318; border:1px solid #fecdca; display:none; margin-top:12px; }
+  .error.show { display:block; }
+  .error button { margin-top:8px; }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Team Directory</h1>
+    <div class="controls">
+      <div>
+        <label for="filter" class="sr-only">Search members by name or email</label>
+        <input id="filter" type="search" placeholder="Search by name or email" aria-label="Search members by name or email">
+      </div>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+  </header>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Project members</caption>
+      <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div class="msg" id="status" role="status" aria-live="polite"></div>
+  <div class="error" id="error" role="alert">
+    <div id="errorText"></div>
+    <button id="retry" type="button" hidden>Try again</button>
+  </div>
+</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  var ENVIRONMENT = "staging"; // change to "production" to go live
+  var API_BASE = {
+    staging: { core: "https://app.stage.connect.trimble.com/tc/api/2.0" },
+    production: { core: "https://app.connect.trimble.com/tc/api/2.0" }
+  };
+  var TITLE = "Team Directory";
+  var ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0063a3"/><circle cx="9" cy="9" r="3" fill="#fff"/><path d="M3.5 18c0-3 2.5-4.5 5.5-4.5s5.5 1.5 5.5 4.5" fill="#fff"/><circle cx="17" cy="8" r="2.2" fill="#fff"/></svg>'
+  );
+  var MAX_PAGES = 20;
+
+  var API = null;
+  var token = null;
+  var members = [];
+  var el = function (id) { return document.getElementById(id); };
+
+  function showError(msg, canRetry) {
+    el("errorText").textContent = msg;
+    el("retry").hidden = !canRetry;
+    el("error").classList.add("show");
+  }
+  function clearError() {
+    el("errorText").textContent = "";
+    el("retry").hidden = true;
+    el("error").classList.remove("show");
+  }
+  function setStatus(msg) { el("status").textContent = msg; }
+
+  function displayName(m) {
+    return m.name || [m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || "(no name)";
+  }
+
+  function initials(name, email) {
+    var source = (name && name !== "(no name)") ? name : (email || "?");
+    var parts = source.replace(/@.*$/, "").split(/[\s._-]+/).filter(Boolean);
+    var letters = parts.length >= 2 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || "?").slice(0, 2);
+    return letters.toUpperCase();
+  }
+
+  function render() {
+    var q = el("filter").value.trim().toLowerCase();
+    var shown = members.filter(function (m) {
+      return !q || ((m.name || "") + " " + (m.email || "")).toLowerCase().indexOf(q) !== -1;
+    });
+    var body = el("rows");
+    body.textContent = "";
+    shown.forEach(function (m) {
+      var tr = document.createElement("tr");
+
+      var tdName = document.createElement("td");
+      var person = document.createElement("div");
+      person.className = "person";
+      var avatar = document.createElement("span");
+      avatar.className = "avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = initials(m.name, m.email);
+      var nameSpan = document.createElement("span");
+      nameSpan.textContent = m.name || "(no name)";
+      person.appendChild(avatar);
+      person.appendChild(nameSpan);
+      tdName.appendChild(person);
+      tr.appendChild(tdName);
+
+      [m.email || "", m.role || ""].forEach(function (text) {
+        var td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    if (!members.length) setStatus("");
+    else setStatus(shown.length ? shown.length + " of " + members.length + " member(s)" : "No members match your search.");
+  }
+
+  async function getToken() {
+    var t = await API.extension.requestPermission("accesstoken");
+    if (t === "Denied") throw new Error("Access to your Trimble account was denied. Allow access and try again.");
+    if (t === "Pending") throw new Error("Waiting for you to allow access. Respond to the dialog, then click Try again.");
+    return t;
+  }
+
+  function mapMember(m) {
+    return {
+      name: displayName(m),
+      email: m.email || "",
+      role: m.role || (m.roles && m.roles.join(", ")) || ""
+    };
+  }
+
+  async function fetchMembers(projectId) {
+    var base = API_BASE[ENVIRONMENT] && API_BASE[ENVIRONMENT].core;
+    if (!base) throw new Error("No API URL is configured for " + ENVIRONMENT + ".");
+    var url = base + "/projects/" + encodeURIComponent(projectId) + "/members";
+    var all = [];
+    var pages = 0;
+    while (url && pages < MAX_PAGES) {
+      var response;
+      try {
+        response = await fetch(url, {
+          headers: { Authorization: "Bearer " + token, Accept: "application/json" }
+        });
+      } catch (netErr) {
+        throw new Error("Network error calling the Connect API. The API may not allow calls from this page (CORS). Region: " + ((API.__region) || "unknown") + ".");
+      }
+      if (!response.ok) {
+        var body = "";
+        try { body = (await response.text()).slice(0, 200); } catch (e) { /* ignore */ }
+        var hint = (response.status === 401 || response.status === 403) ? " Check the access token and scope." : "";
+        throw new Error("The API answered " + response.status + ". " + body + hint);
+      }
+      var data = await response.json();
+      var items = Array.isArray(data) ? data : (data.items || data.members || data.results || []);
+      all = all.concat(items.map(mapMember));
+      var next = (!Array.isArray(data) && (data.next || data.nextLink || data.nextPage)) || null;
+      url = (typeof next === "string" && next.indexOf("http") === 0) ? next : null;
+      pages++;
+    }
+    return all;
+  }
+
+  async function load() {
+    clearError();
+    el("refresh").disabled = true;
+    members = [];
+    el("rows").textContent = "";
+    setStatus("Loading members…");
+    try {
+      token = await getToken();
+      var project = await API.project.getCurrentProject();
+      if (!project || !project.id) throw new Error("No current project was returned by Trimble Connect.");
+      API.__region = project.region || project.location || "";
+      members = await fetchMembers(project.id);
+      render();
+      if (!members.length) setStatus("No members found in this project.");
+    } catch (err) {
+      showError(err && err.message ? err.message : String(err), true);
+      setStatus("");
+    } finally {
+      el("refresh").disabled = false;
+    }
+  }
+
+  async function init() {
+    if (typeof TrimbleConnectWorkspace === "undefined") {
+      showError("The Workspace API script failed to load.", false);
+      return;
+    }
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, function (event, args) {
+        if (event === "extension.accessToken" && args && typeof args.data === "string" && args.data !== "reset") {
+          token = args.data;
+          clearError();
+        }
+      }, 30000);
+      await API.ui.setMenu({ title: TITLE, icon: ICON, command: "main" });
+      el("refresh").addEventListener("click", load);
+      el("retry").addEventListener("click", load);
+      el("filter").addEventListener("input", render);
+      el("filter").addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); render(); }
+      });
+      await load();
+    } catch (err) {
+      showError("Could not connect to Trimble Connect Workspace API: " + (err && err.message ? err.message : err), false);
+      el("refresh").disabled = true;
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
