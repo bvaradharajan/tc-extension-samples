@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes from DummyJSON with a real login (vendor authorization)</title>
+<style>
+  :root { --ink:#1d2939; --muted:#667085; --line:#e4e7ec; --bg:#f5f7fa; --accent:#0063a3; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  header { margin-bottom:14px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { font-size:14px; color:var(--muted); margin:0; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input[type=text] { flex:1; min-width:180px; font:inherit; font-size:14px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); }
+  button { font:inherit; font-size:14px; padding:8px 12px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--accent); }
+  button.danger { background:#fff; color:#b42318; border-color:#fecdca; }
+  button:disabled { opacity:.6; cursor:default; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9ec5fe; outline-offset:2px; }
+  ul { list-style:none; padding:0; margin:0; }
+  li { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  li:last-child { border-bottom:none; }
+  li label { display:flex; align-items:center; gap:10px; flex:1; min-width:160px; font-size:15px; }
+  li.done .text { text-decoration:line-through; color:var(--muted); }
+  .actions { display:flex; gap:6px; }
+  .label { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-bottom:4px; }
+  .msg { font-size:14px; color:var(--muted); min-height:20px; }
+  .error { padding:12px 14px; border-radius:8px; background:#fef3f2; color:#b42318; border:1px solid #fecdca; display:none; margin-bottom:12px; }
+  .error.show { display:block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="label">Project</div>
+    <h1 id="project">Loading project…</h1>
+    <p class="sub" id="user">Not logged in</p>
+  </header>
+
+  <div class="error" id="error" role="alert"></div>
+
+  <div class="card">
+    <div class="label" id="addLabel">Add a todo</div>
+    <div class="row">
+      <input type="text" id="newTodo" aria-labelledby="addLabel" placeholder="What needs to be done?" maxlength="200">
+      <button type="button" id="addBtn">Add</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+      <div class="label" style="margin:0">Todos (latest 10)</div>
+      <button type="button" class="ghost" id="reloadBtn">Reload</button>
+    </div>
+    <div class="msg" id="status" aria-live="polite">Loading…</div>
+    <ul id="list" aria-label="Todo list"></ul>
+  </div>
+</div>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+(function () {
+  var ENVIRONMENT = "staging"; // change to "production" to go live
+  var API_BASE = {
+    staging: { dummy: "https://dummyjson.com" },
+    production: { dummy: "https://dummyjson.com" }
+  };
+  var TEST_USER = { username: "emilys", password: "emilyspass" };
+  var TITLE = "Notes from DummyJSON with a real login (vendor authorization)";
+  var ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0063a3"/><path d="M7 7h10M7 12h10M7 17h6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'
+  );
+
+  var API = null;
+  var accessToken = null; // kept in memory only
+  var me = null;
+  var todos = [];
+  var editingId = null;
+  var busy = false;
+  var el = function (id) { return document.getElementById(id); };
+
+  function showError(msg) { el("error").textContent = msg; el("error").classList.add("show"); }
+  function clearError() { el("error").textContent = ""; el("error").classList.remove("show"); }
+  function setStatus(msg) { el("status").textContent = msg; }
+
+  function base() {
+    var b = API_BASE[ENVIRONMENT] && API_BASE[ENVIRONMENT].dummy;
+    if (!b) throw new Error("No API URL is configured for " + ENVIRONMENT + ".");
+    return b;
+  }
+
+  async function login() {
+    var r;
+    try {
+      r = await fetch(base() + "/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ username: TEST_USER.username, password: TEST_USER.password })
+      });
+    } catch (e) {
+      throw new Error("Network error while logging in. The API may not allow calls from this page (CORS).");
+    }
+    if (!r.ok) throw new Error("Login failed with status " + r.status + ".");
+    var data = await r.json();
+    if (!data.accessToken) throw new Error("Login response did not contain an access token.");
+    accessToken = data.accessToken;
+  }
+
+  // Calls the DummyJSON API with the Bearer token. On 401 logs in again once and retries.
+  async function api(path, opts, retry) {
+    opts = opts || {};
+    if (retry === undefined) retry = true;
+    if (!accessToken) await login();
+    var headers = { Accept: "application/json", Authorization: "Bearer " + accessToken };
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    var r;
+    try {
+      r = await fetch(base() + path, {
+        method: opts.method || "GET",
+        headers: headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+      });
+    } catch (e) {
+      throw new Error("Network error calling " + path + ". The API may not allow calls from this page (CORS).");
+    }
+    if (r.status === 401 && retry) {
+      await login();
+      return api(path, opts, false);
+    }
+    if (!r.ok) {
+      var txt = "";
+      try { txt = await r.text(); } catch (e) { txt = ""; }
+      throw new Error("The API answered " + r.status + " for " + path + ". " + txt.slice(0, 200));
+    }
+    return r.status === 204 ? null : r.json();
+  }
+
+  function displayName(u) {
+    if (!u) return "";
+    var full = [u.firstName, u.lastName].filter(Boolean).join(" ");
+    return full || u.username || "";
+  }
+
+  function setBusy(v) {
+    busy = v;
+    el("addBtn").disabled = v;
+    el("reloadBtn").disabled = v;
+  }
+
+  function render() {
+    var list = el("list");
+    list.textContent = "";
+    todos.forEach(function (t) {
+      var li = document.createElement("li");
+      if (t.completed) li.classList.add("done");
+
+      if (editingId === t.id) {
+        var input = document.createElement("input");
+        input.type = "text";
+        input.value = t.todo;
+        input.maxLength = 200;
+        input.setAttribute("aria-label", "Edit todo " + t.id);
+        input.style.flex = "1";
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") { e.preventDefault(); saveEdit(t.id, input.value); }
+          if (e.key === "Escape") { editingId = null; render(); }
+        });
+        li.appendChild(input);
+
+        var save = document.createElement("button");
+        save.type = "button";
+        save.textContent = "Save";
+        save.disabled = busy;
+        save.addEventListener("click", function () { saveEdit(t.id, input.value); });
+        var cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "ghost";
+        cancel.textContent = "Cancel";
+        cancel.addEventListener("click", function () { editingId = null; render(); });
+        var a1 = document.createElement("div");
+        a1.className = "actions";
+        a1.appendChild(save);
+        a1.appendChild(cancel);
+        li.appendChild(a1);
+        list.appendChild(li);
+        setTimeout(function () { input.focus(); }, 0);
+        return;
+      }
+
+      var label = document.createElement("label");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!t.completed;
+      cb.disabled = busy;
+      cb.setAttribute("aria-label", "Completed: " + t.todo);
+      cb.addEventListener("change", function () { toggle(t.id, cb.checked); });
+      var span = document.createElement("span");
+      span.className = "text";
+      span.textContent = t.todo;
+      label.appendChild(cb);
+      label.appendChild(span);
+      li.appendChild(label);
+
+      var edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "ghost";
+      edit.textContent = "Edit";
+      edit.disabled = busy;
+      edit.addEventListener("click", function () { editingId = t.id; render(); });
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "danger";
+      del.textContent = "Delete";
+      del.disabled = busy;
+      del.addEventListener("click", function () { remove(t.id); });
+      var acts = document.createElement("div");
+      acts.className = "actions";
+      acts.appendChild(edit);
+      acts.appendChild(del);
+      li.appendChild(acts);
+      list.appendChild(li);
+    });
+    if (!todos.length) setStatus("No todos yet.");
+    else setStatus(todos.length + " todo(s). " + todos.filter(function (t) { return t.completed; }).length + " completed.");
+  }
+
+  async function loadAll() {
+    clearError();
+    setBusy(true);
+    setStatus("Loading…");
+    try {
+      await login();
+      me = await api("/auth/me");
+      el("user").textContent = "Logged in as " + displayName(me);
+      var data = await api("/todos?limit=10");
+      todos = (data && data.todos) || [];
+      editingId = null;
+      render();
+    } catch (err) {
+      showError(err.message || String(err));
+      setStatus("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addTodo() {
+    var input = el("newTodo");
+    var text = input.value.trim();
+    if (!text) { showError("Please enter a todo first."); return; }
+    clearError();
+    setBusy(true);
+    try {
+      var created = await api("/todos/add", {
+        method: "POST",
+        body: { todo: text, completed: false, userId: me && me.id ? me.id : 1 }
+      });
+      todos.unshift(created);
+      input.value = "";
+      render();
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      setBusy(false);
+      input.focus();
+    }
+  }
+
+  async function toggle(id, completed) {
+    clearError();
+    setBusy(true);
+    try {
+      var updated = await api("/todos/" + encodeURIComponent(id), {
+        method: "PUT",
+        body: { completed: completed }
+      });
+      replaceLocal(id, { completed: updated && typeof updated.completed === "boolean" ? updated.completed : completed });
+    } catch (err) {
+      showError(err.message || String(err));
+      render();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEdit(id, text) {
+    text = (text || "").trim();
+    if (!text) { showError("A todo cannot be empty."); return; }
+    clearError();
+    setBusy(true);
+    try {
+      var updated = await api("/todos/" + encodeURIComponent(id), {
+        method: "PUT",
+        body: { todo: text }
+      });
+      editingId = null;
+      replaceLocal(id, { todo: updated && updated.todo ? updated.todo : text });
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      setBusy(false);
+      render();
+    }
+  }
+
+  async function remove(id) {
+    clearError();
+    setBusy(true);
+    try {
+      await api("/todos/" + encodeURIComponent(id), { method: "DELETE" });
+      todos = todos.filter(function (t) { return t.id !== id; });
+      if (editingId === id) editingId = null;
+      render();
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function replaceLocal(id, changes) {
+    todos = todos.map(function (t) {
+      return t.id === id ? Object.assign({}, t, changes) : t;
+    });
+    render();
+  }
+
+  async function init() {
+    if (typeof TrimbleConnectWorkspace === "undefined") {
+      showError("The Workspace API script failed to load.");
+      setStatus("");
+      return;
+    }
+    try {
+      API = await TrimbleConnectWorkspace.connect(window.parent, function () {}, 30000);
+      await API.ui.setMenu({ title: TITLE, icon: ICON, command: "main" });
+
+      try {
+        var project = await API.project.getCurrentProject();
+        el("project").textContent = (project && project.name) ? project.name : "Untitled project";
+      } catch (e) {
+        el("project").textContent = "Project";
+      }
+
+      el("addBtn").addEventListener("click", addTodo);
+      el("newTodo").addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); addTodo(); }
+      });
+      el("reloadBtn").addEventListener("click", loadAll);
+
+      await loadAll();
+    } catch (err) {
+      showError("Could not connect to Trimble Connect Workspace API: " + (err && err.message ? err.message : err));
+      setStatus("");
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

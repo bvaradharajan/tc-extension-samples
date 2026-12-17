@@ -1,0 +1,22 @@
+{
+  "title": "Notes from DummyJSON with a real login (vendor authorization)",
+  "description": "Project extension that logs in to DummyJSON with a vendor token and lists, adds, edits, completes and deletes todos.",
+  "extensionType": [
+    "project"
+  ],
+  "scope": "",
+  "authorization": {
+    "method": "dynamicToken",
+    "tokenEndpoint": "https://dummyjson.com/auth/login"
+  },
+  "apiUrls": {
+    "staging": [
+      "https://dummyjson.com"
+    ],
+    "production": [
+      "https://dummyjson.com"
+    ]
+  },
+  "deepInstructions": "Create a project extension called \"Vendor Todos\". On load, log in with the public test user emilys / emilyspass by calling POST /auth/login with a JSON body, and keep the accessToken in memory only. Show the logged-in user's name from GET /auth/me (Authorization: Bearer token). List GET /todos?limit=10 with a checkbox for completed, plus add, edit and delete. Writes are simulated by the API, so update the list on the page after each call. If a call returns 401, log in again once and retry. Show the Workspace API project name in the header. Do not use a form element; use a button and the Enter key.\n\nSteps:\nRead the project name from the Workspace API.\nLog in to DummyJSON, keep the token in memory.\nFetch /auth/me and /todos?limit=10, render them.\nAdd, update and delete through the API with the Bearer header; on 401 log in again once.",
+  "url": "https://bvaradharajan.github.io/tc-extension-samples/generated/notes-from-dummyjson-with-a-real-login-v-mxrd7jsd/index.html"
+}
